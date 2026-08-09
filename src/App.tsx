@@ -7,6 +7,37 @@ import { ResultsView } from './components/ResultsView';
 import { BillAnalysis } from './types';
 import { SAMPLE_BILLS } from './data/sampleBills';
 
+// Helper to compress base64 image on canvas before uploading to server
+const compressBase64Image = (dataUrl: string, maxDimension = 1600, quality = 0.82): Promise<string> => {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      let { width, height } = img;
+      if (width > maxDimension || height > maxDimension) {
+        if (width > height) {
+          height = Math.round((height * maxDimension) / width);
+          width = maxDimension;
+        } else {
+          width = Math.round((width * maxDimension) / height);
+          height = maxDimension;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      } else {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+};
+
 export default function App() {
   const [viewState, setViewState] = useState<'landing' | 'camera' | 'loading' | 'results'>('landing');
   const [activeTab, setActiveTab] = useState<'home' | 'history' | 'reports' | 'profile'>('home');
@@ -30,18 +61,21 @@ export default function App() {
 
   // Process captured/uploaded base64 image
   const handleAnalyzeImage = async (base64Image: string) => {
-    setSelectedImage(base64Image);
     setViewState('loading');
     setErrorMessage(null);
 
     try {
+      // Compress image for lightning fast upload
+      const compressedImage = await compressBase64Image(base64Image);
+      setSelectedImage(compressedImage);
+
       const response = await fetch('/api/analyze-bill', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          image: base64Image,
+          image: compressedImage,
         }),
       });
 
@@ -64,14 +98,14 @@ export default function App() {
           totalBilled: data.totalBilled,
           savingsPotential: data.savingsPotential,
           mockData: data,
-          imageUrl: base64Image,
+          imageUrl: compressedImage,
         },
         ...prev,
       ]);
     } catch (err: any) {
       console.error('Failed to analyze bill:', err);
       setErrorMessage(
-        err.message || 'Unable to analyze bill. Please ensure your API key is configured or try a clearer image.'
+        err.message || 'Unable to analyze bill image. Please try again with a clearer photo.'
       );
       setViewState('landing');
     }

@@ -9,6 +9,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const nativeCameraRef = useRef<HTMLInputElement | null>(null);
 
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -18,22 +19,35 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
   const [flashOn, setFlashOn] = useState(false);
 
   const startCamera = async () => {
-    try {
-      setCameraError(null);
-      if (stream) {
-        stream.getTracks().forEach((track) => track.stop());
+    setCameraError(null);
+    if (stream) {
+      stream.getTracks().forEach((track) => track.stop());
+    }
+
+    // Progressive camera constraint fallbacks for mobile browsers
+    const constraintOptions: MediaStreamConstraints[] = [
+      { video: { facingMode: { ideal: 'environment' } }, audio: false },
+      { video: { facingMode: 'environment' }, audio: false },
+      { video: true, audio: false },
+    ];
+
+    let mediaStream: MediaStream | null = null;
+    let lastError: any = null;
+
+    for (const constraints of constraintOptions) {
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+        if (mediaStream) break;
+      } catch (err) {
+        lastError = err;
       }
-      const mediaStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
-        audio: false,
-      });
+    }
+
+    if (mediaStream) {
       setStream(mediaStream);
-      if (videoRef.current) {
-        videoRef.current.srcObject = mediaStream;
-      }
-    } catch (err: any) {
-      console.error('Camera access error:', err);
-      setCameraError('Camera access unavailable. You can upload a receipt photo from gallery.');
+    } else {
+      console.error('All camera constraint attempts failed:', lastError);
+      setCameraError('Live camera stream unavailable in this browser window. Tap "Open Camera App" or "Gallery" below.');
     }
   };
 
@@ -45,6 +59,16 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
       }
     };
   }, []);
+
+  // Ensure stream is assigned to video element as soon as both are available
+  useEffect(() => {
+    if (videoRef.current && stream) {
+      videoRef.current.srcObject = stream;
+      videoRef.current
+        .play()
+        .catch((e) => console.log('Video play error or user gesture required:', e));
+    }
+  }, [stream]);
 
   const handleTakeSnap = () => {
     if (!videoRef.current || !canvasRef.current) return;
@@ -121,22 +145,25 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
       <main className="flex-1 relative w-full h-full bg-black flex items-center justify-center overflow-hidden">
         {capturedPreview ? (
           <img src={capturedPreview} alt="Captured preview" className="w-full h-full object-contain" />
-        ) : stream ? (
-          <video
-            ref={videoRef}
-            autoPlay
-            playsInline
-            muted
-            className="w-full h-full object-cover opacity-90"
-          />
         ) : (
-          <div className="relative w-full h-full bg-[#1e232a] flex items-center justify-center">
-            <img
-              src="https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=1200&q=80"
-              alt="Receipt preview background"
-              className="w-full h-full object-cover opacity-40 blur-[2px]"
+          <>
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className={`w-full h-full object-cover opacity-90 ${stream ? 'block' : 'hidden'}`}
             />
-          </div>
+            {!stream && (
+              <div className="relative w-full h-full bg-[#1e232a] flex items-center justify-center">
+                <img
+                  src="https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=1200&q=80"
+                  alt="Receipt preview background"
+                  className="w-full h-full object-cover opacity-40 blur-[2px]"
+                />
+              </div>
+            )}
+          </>
         )}
 
         {/* Framing Overlay Guide */}
@@ -169,12 +196,20 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
         {cameraError && (
           <div className="absolute inset-x-6 top-24 z-40 bg-black/90 backdrop-blur-md p-4 rounded-2xl border border-red-500/30 text-center">
             <p className="text-xs text-slate-300 mb-3">{cameraError}</p>
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className="px-4 py-2 bg-[#0f52ba] text-white rounded-full text-xs font-semibold"
-            >
-              Select Image From Device
-            </button>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                onClick={() => nativeCameraRef.current?.click()}
+                className="px-4 py-2 bg-[#0f52ba] text-white rounded-full text-xs font-semibold cursor-pointer"
+              >
+                Snap Photo with Camera App
+              </button>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="px-4 py-2 bg-slate-800 text-white rounded-full text-xs font-semibold cursor-pointer"
+              >
+                Gallery
+              </button>
+            </div>
           </div>
         )}
       </main>
@@ -184,6 +219,14 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
         ref={fileInputRef}
         type="file"
         accept="image/*"
+        className="hidden"
+        onChange={handleGalleryUpload}
+      />
+      <input
+        ref={nativeCameraRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
         className="hidden"
         onChange={handleGalleryUpload}
       />
