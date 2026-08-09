@@ -1,0 +1,6 @@
+{
+  "name": "FairBill",
+  "description": "AI bill auditor that catches overcharges, hidden fees, and billing errors on receipts and bills.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
